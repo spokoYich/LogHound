@@ -24,15 +24,13 @@ public class FailedRequestDetector
 
         if (threshold < 1)
         {
-            throw new ArgumentOutOfRangeException(nameof(threshold), "Пороговое значение должно быть не меньше 1");
+            throw new ArgumentOutOfRangeException(nameof(threshold), "Пороговое значение должно быть не меньше 1.");
         }
 
         if (window < TimeSpan.Zero)
         {
-            throw new ArgumentOutOfRangeException(nameof(window), "Временное окно не может быть отрицательным");
+            throw new ArgumentOutOfRangeException(nameof(window), "Временное окно не может быть отрицательным.");
         }
-
-    }
 
         if (codes.Count == 0)
         {
