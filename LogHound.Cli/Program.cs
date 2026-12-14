@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Text.Json;
 using LogHound.Core;
 
 namespace LogHound.Cli
@@ -34,6 +35,7 @@ namespace LogHound.Cli
             int window = 60;
             string? reportPath = null;
             string mode = "failed";
+            string format = "text";
 
             for (int i = 1; i < arr.Length; i++)
             {
@@ -120,6 +122,23 @@ namespace LogHound.Cli
 
                     mode = modeValue;
                 }
+                else if (arg == "--format")
+                {
+                    if (i + 1 >= arr.Length)
+                    {
+                        Console.Error.WriteLine("Ошибка: не указано значение для --format.");
+                        return 1;
+                    }
+
+                    string formatValue = arr[++i].ToLowerInvariant();
+                    if (formatValue != "text" && formatValue != "json")
+                    {
+                        Console.Error.WriteLine($"Ошибка: недопустимый формат '{formatValue}'. Допустимые значения: text, json.");
+                        return 1;
+                    }
+
+                    format = formatValue;
+                }
                 else
                 {
                     Console.Error.WriteLine($"Ошибка: неизвестный параметр '{arg}'.");
@@ -152,10 +171,6 @@ namespace LogHound.Cli
                 return 1;
             }
 
-            Console.WriteLine($"Всего строк: {totalLines}");
-            Console.WriteLine($"Разобрано: {parsedLines}");
-            Console.WriteLine($"Не разобрано: {failedLines}");
-
             IReadOnlyList<Finding> findings;
             TimeSpan windowSpan = TimeSpan.FromSeconds(window);
 
@@ -170,16 +185,33 @@ namespace LogHound.Cli
                 findings = failedDetector.Detect(entries, codes, threshold, windowSpan);
             }
 
-            if (findings.Count == 0)
+            if (format == "json")
             {
-                Console.WriteLine("Подозрительной активности не найдено");
+                var jsonOptions = new JsonSerializerOptions
+                {
+                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+                };
+
+                string jsonOutput = JsonSerializer.Serialize(findings, jsonOptions);
+                Console.WriteLine(jsonOutput);
             }
             else
             {
-                Console.WriteLine($"Обнаружено находок: {findings.Count}");
-                foreach (Finding finding in findings)
+                Console.WriteLine($"Всего строк: {totalLines}");
+                Console.WriteLine($"Разобрано: {parsedLines}");
+                Console.WriteLine($"Не разобрано: {failedLines}");
+
+                if (findings.Count == 0)
                 {
-                    Console.WriteLine($"{finding.Ip} | count: {finding.Count} | {finding.First:O} — {finding.Last:O}");
+                    Console.WriteLine("Подозрительной активности не найдено");
+                }
+                else
+                {
+                    Console.WriteLine($"Обнаружено находок: {findings.Count}");
+                    foreach (Finding finding in findings)
+                    {
+                        Console.WriteLine($"{finding.Ip} | count: {finding.Count} | {finding.First:O} — {finding.Last:O}");
+                    }
                 }
             }
 
