@@ -33,6 +33,7 @@ namespace LogHound.Cli
             int threshold = 5;
             int window = 60;
             string? reportPath = null;
+            string mode = "failed";
 
             for (int i = 1; i < arr.Length; i++)
             {
@@ -102,6 +103,23 @@ namespace LogHound.Cli
 
                     reportPath = arr[++i];
                 }
+                else if (arg == "--mode")
+                {
+                    if (i + 1 >= arr.Length)
+                    {
+                        Console.Error.WriteLine("Ошибка: не указано значение для --mode.");
+                        return 1;
+                    }
+
+                    string modeValue = arr[++i].ToLowerInvariant();
+                    if (modeValue != "failed" && modeValue != "scan")
+                    {
+                        Console.Error.WriteLine($"Ошибка: недопустимый режим '{modeValue}'. Допустимые значения: failed, scan.");
+                        return 1;
+                    }
+
+                    mode = modeValue;
+                }
                 else
                 {
                     Console.Error.WriteLine($"Ошибка: неизвестный параметр '{arg}'.");
@@ -138,16 +156,23 @@ namespace LogHound.Cli
             Console.WriteLine($"Разобрано: {parsedLines}");
             Console.WriteLine($"Не разобрано: {failedLines}");
 
-            var detector = new FailedRequestDetector();
-            IReadOnlyList<Finding> findings = detector.Detect(
-                entries,
-                codes,
-                threshold,
-                TimeSpan.FromSeconds(window));
+            IReadOnlyList<Finding> findings;
+            TimeSpan windowSpan = TimeSpan.FromSeconds(window);
+
+            if (mode == "scan")
+            {
+                var scanDetector = new ScanDetector();
+                findings = scanDetector.Detect(entries, threshold, windowSpan);
+            }
+            else
+            {
+                var failedDetector = new FailedRequestDetector();
+                findings = failedDetector.Detect(entries, codes, threshold, windowSpan);
+            }
 
             if (findings.Count == 0)
             {
-                Console.WriteLine("Подозрительная активность не обнаружена.");
+                Console.WriteLine("Подозрительной активности не найдено");
             }
             else
             {
