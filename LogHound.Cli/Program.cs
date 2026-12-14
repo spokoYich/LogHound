@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Text;
 using LogHound.Core;
 
 namespace LogHound.Cli
@@ -11,10 +13,9 @@ namespace LogHound.Cli
         {
             if (arr.Length == 0 || string.IsNullOrWhiteSpace(arr[0]) || arr[0].StartsWith("--"))
             {
-            Console.Error.WriteLine("Ошибка: не указан путь к файлу логов.");
-            return 1;
+                Console.Error.WriteLine("Ошибка: не указан путь к файлу логов.");
+                return 1;
             }
-
 
             string filePath = arr[0];
 
@@ -31,6 +32,7 @@ namespace LogHound.Cli
             HashSet<int> codes = new HashSet<int> { 401 };
             int threshold = 5;
             int window = 60;
+            string? reportPath = null;
 
             for (int i = 1; i < arr.Length; i++)
             {
@@ -90,6 +92,16 @@ namespace LogHound.Cli
                         return 1;
                     }
                 }
+                else if (arg == "--report")
+                {
+                    if (i + 1 >= arr.Length || string.IsNullOrWhiteSpace(arr[i + 1]) || arr[i + 1].StartsWith("--"))
+                    {
+                        Console.Error.WriteLine("Ошибка: не указан путь к файлу отчёта для --report.");
+                        return 1;
+                    }
+
+                    reportPath = arr[++i];
+                }
                 else
                 {
                     Console.Error.WriteLine($"Ошибка: неизвестный параметр '{arg}'.");
@@ -97,15 +109,18 @@ namespace LogHound.Cli
                 }
             }
 
+            var entries = new List<LogEntry>();
+
             try
             {
                 foreach (string line in File.ReadLines(filePath))
                 {
                     totalLines++;
 
-                    if (LogParser.TryParse(line, out _))
+                    if (LogParser.TryParse(line, out LogEntry entry))
                     {
                         parsedLines++;
+                        entries.Add(entry);
                     }
                     else
                     {
@@ -122,6 +137,48 @@ namespace LogHound.Cli
             Console.WriteLine($"Всего строк: {totalLines}");
             Console.WriteLine($"Разобрано: {parsedLines}");
             Console.WriteLine($"Не разобрано: {failedLines}");
+
+            var detector = new FailedRequestDetector();
+            IReadOnlyList<Finding> findings = detector.Detect(
+                entries,
+                codes,
+                threshold,
+                TimeSpan.FromSeconds(window));
+
+            if (findings.Count == 0)
+            {
+                Console.WriteLine("Подозрительная активность не обнаружена.");
+            }
+            else
+            {
+                Console.WriteLine($"Обнаружено находок: {findings.Count}");
+                foreach (Finding finding in findings)
+                {
+                    Console.WriteLine($"{finding.Ip} | count: {finding.Count} | {finding.First:O} — {finding.Last:O}");
+                }
+            }
+
+            if (reportPath != null)
+            {
+                try
+                {
+                    var csvLines = new List<string> { "ip,count,first,last" };
+
+                    foreach (Finding finding in findings)
+                    {
+                        string first = finding.First.ToString("O", CultureInfo.InvariantCulture);
+                        string last = finding.Last.ToString("O", CultureInfo.InvariantCulture);
+                        csvLines.Add($"{finding.Ip},{finding.Count},{first},{last}");
+                    }
+
+                    File.WriteAllLines(reportPath, csvLines, Encoding.UTF8);
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine($"Ошибка при записи отчёта в '{reportPath}': {ex.Message}");
+                    return 1;
+                }
+            }
 
             return 0;
         }
